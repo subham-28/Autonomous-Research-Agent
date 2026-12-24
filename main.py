@@ -24,6 +24,12 @@ def stream_with_friendly_errors(events):
                 "retired often. Set RESEARCH_LLM_MODEL in Streamlit Secrets (or .env) to a "
                 "current model id from openrouter.ai/models, then reboot the app."
             )
+        elif "TooManyRequests" in text or "429" in text:
+            st.error(
+                "The free model provider is rate-limiting requests (429). Wait a minute and "
+                "retry, or set RESEARCH_LLM_MODELS in Streamlit Secrets to a comma-separated "
+                "list of current free model ids so requests fall back automatically."
+            )
         elif "OPENROUTER_API_KEY" in text:
             st.error("OPENROUTER_API_KEY is not set. Add it in Streamlit Secrets (or .env), then reboot the app.")
         else:
