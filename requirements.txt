@@ -10,3 +10,5 @@ arxiv
 requests
 python-dotenv
 pypdf
+langchain-google-genai
+langchain-groq

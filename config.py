@@ -5,7 +5,13 @@ not depend on one free-tier model staying available. Nothing is instantiated
 at import time: importing this module never requires an API key.
 
 Environment variables:
-    OPENROUTER_API_KEY      Required to run the LLM and embeddings.
+    GOOGLE_API_KEY          Preferred LLM provider (Gemini free tier, strongest
+                            free quality/limits). Also used for embeddings.
+    GROQ_API_KEY            Second provider (GPT-OSS 120B free tier).
+    OPENROUTER_API_KEY      Last-resort provider and fallback embeddings.
+    At least one of the three keys is required. Providers are tried in the
+    order above and fall back automatically on rate limits or errors, so a
+    single free tier running out does not stop the pipeline.
     RESEARCH_LLM_MODEL      Primary chat model id.
     RESEARCH_LLM_MODELS     Comma-separated fallback model ids, tried in order
                             when a provider rate-limits (429) or errors.
@@ -70,32 +76,73 @@ def _require_api_key() -> str:
     api_key = _setting("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError(
-            "OPENROUTER_API_KEY is not set. Copy .env.example to .env and add "
-            "your key, or set RESEARCH_LLM_MODEL to a model your key can access."
+            "No LLM API key is set. Add GOOGLE_API_KEY (recommended, free at "
+            "aistudio.google.com), GROQ_API_KEY, or OPENROUTER_API_KEY to .env "
+            "or Streamlit Secrets."
         )
     return api_key
 
 
-def get_llm():
-    """Return the shared chat model, creating it on first use."""
-    global _llm
-    if _llm is None:
-        _require_api_key()
+def _chat_models():
+    """Configured chat models in priority order: Gemini, Groq, OpenRouter."""
+    models = []
+    google_key = _setting("GOOGLE_API_KEY") or _setting("GEMINI_API_KEY")
+    if google_key:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        models.append(ChatGoogleGenerativeAI(
+            model=_setting("RESEARCH_GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            google_api_key=google_key, temperature=0))
+    groq_key = _setting("GROQ_API_KEY")
+    if groq_key:
+        from langchain_groq import ChatGroq
+
+        models.append(ChatGroq(
+            model=_setting("RESEARCH_GROQ_MODEL", "openai/gpt-oss-120b"),
+            api_key=groq_key, temperature=0))
+    if _setting("OPENROUTER_API_KEY"):
         from langchain_openrouter import ChatOpenRouter
 
-        _llm = ChatOpenRouter(model=llm_model(), temperature=0, model_kwargs={"models": llm_models()})
+        models.append(ChatOpenRouter(
+            model=llm_model(), temperature=0, model_kwargs={"models": llm_models()}))
+    if not models:
+        _require_api_key()  # raises with setup instructions
+    return models
+
+
+def _with_fallbacks(runnables):
+    return runnables[0].with_fallbacks(runnables[1:]) if len(runnables) > 1 else runnables[0]
+
+
+def get_llm():
+    """Chat model with automatic provider fallback on rate limits/errors."""
+    global _llm
+    if _llm is None:
+        _llm = _with_fallbacks(_chat_models())
     return _llm
+
+
+def get_structured_llm(schema):
+    """Structured-output model with the same provider fallback chain."""
+    return _with_fallbacks([m.with_structured_output(schema) for m in _chat_models()])
 
 
 def get_embeddings():
     """Return the shared embedding model, creating it on first use."""
     global _embeddings
     if _embeddings is None:
-        from langchain_openai import OpenAIEmbeddings
+        google_key = _setting("GOOGLE_API_KEY") or _setting("GEMINI_API_KEY")
+        if google_key and not _setting("RESEARCH_EMBEDDING_MODEL"):
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-        _embeddings = OpenAIEmbeddings(
-            model=_setting("RESEARCH_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
-            api_key=_require_api_key(),
-            base_url=_setting("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
-        )
+            _embeddings = GoogleGenerativeAIEmbeddings(
+                model="models/gemini-embedding-001", google_api_key=google_key)
+        else:
+            from langchain_openai import OpenAIEmbeddings
+
+            _embeddings = OpenAIEmbeddings(
+                model=_setting("RESEARCH_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+                api_key=_require_api_key(),
+                base_url=_setting("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
+            )
     return _embeddings

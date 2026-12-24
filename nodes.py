@@ -33,7 +33,7 @@ import time
 load_dotenv()
 
 from artifacts import rank_candidates
-from config import get_embeddings, get_llm
+from config import get_embeddings, get_llm, get_structured_llm
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +276,7 @@ def select_paper(state: ResearchGraphState) -> dict:
             f"{'-'*50}\n"
         )
     
-    structured_llm=get_llm().with_structured_output(PaperSelection)
+    structured_llm=get_structured_llm(PaperSelection)
     
     prompt=ChatPromptTemplate.from_messages([
         ("system", (
@@ -411,7 +411,7 @@ def critic(state: ResearchGraphState) -> dict: # type: ignore
 def rewrite_query(state: ResearchGraphState) -> dict:
     errors=state.get("errors", [])
     error_string="\n".join(errors)
-    structured_llm=get_llm().with_structured_output(SearchQuery)
+    structured_llm=get_structured_llm(SearchQuery)
     
     retries=state.get('retry_count', 0)
     logger.info(f"--- REWRITING QUERIES (Attempt {retries + 1}) ---")
@@ -493,7 +493,7 @@ def extract_paper_rag(state: ResearchGraphState) -> dict: # type: ignore
 
         context="\n\n".join(dict.fromkeys(formatted_chunks))
 
-        structured_llm=get_llm().with_structured_output(PaperSummary)
+        structured_llm=get_structured_llm(PaperSummary)
 
         prompt=ChatPromptTemplate.from_messages([
             ("system", """You are an expert AI researcher analyzing scientific literature. 
