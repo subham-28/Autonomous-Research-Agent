@@ -67,6 +67,9 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(config.llm_model(), "z-ai/glm-5.3:free")
         with self.assertRaises(RuntimeError):
             config.get_llm()
+        # OpenRouter rejects models arrays longer than 3.
+        self.assertLessEqual(len(config.llm_models()), 3)
+        self.assertEqual(config.llm_models()[0], "z-ai/glm-5.3:free")
 
 
 if __name__ == "__main__":

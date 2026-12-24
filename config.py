@@ -24,17 +24,17 @@ except ImportError:  # python-dotenv is optional; real env vars still work
     pass
 
 DEFAULT_LLM_MODEL = "z-ai/glm-5.3:free"  # verified in OpenRouter catalog 2026-12-24; previous cohere/north-mini-code:free was retired (404)
-DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-1b:free"  # free on OpenRouter, verified 2026-12-24; previous text-embedding-3-small needs credits
 DEFAULT_EMBEDDING_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Free providers rate-limit (429) and retire models without notice, so the
 # request carries an ordered fallback list and OpenRouter tries the next
 # model on error. Verified in the OpenRouter catalog on 2026-12-24.
+# OpenRouter rejects a models array with more than 3 items.
 DEFAULT_FALLBACK_MODELS = [
     "z-ai/glm-5.3:free",
     "google/gemma-4-31b-it:free",
     "nvidia/nemotron-3-ultra-550b-a55b:free",
-    "~z-ai/glm-latest:free",
 ]
 
 _llm = None
@@ -63,7 +63,7 @@ def llm_models() -> list:
     configured = _setting("RESEARCH_LLM_MODELS")
     models = [m.strip() for m in configured.split(",") if m.strip()] if configured else list(DEFAULT_FALLBACK_MODELS)
     primary = llm_model()
-    return [primary] + [m for m in models if m != primary]
+    return ([primary] + [m for m in models if m != primary])[:3]
 
 
 def _require_api_key() -> str:

@@ -6,7 +6,6 @@ langchain-openrouter
 langchain-openai
 langgraph
 pydantic
-faiss-cpu
 arxiv
 requests
 python-dotenv
