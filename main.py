@@ -203,6 +203,16 @@ elif session_data["flow_state"]=="awaiting_human":
 # Phase 3: Resume Graph & Extract
 # ---------------------------------------------------------
 if session_data["flow_state"]=="resuming":
+    # The graph checkpointer is in-process memory. If Streamlit restarted or
+    # redeployed between approval and resume, the checkpoint is gone and
+    # resuming would restart the graph with empty state (KeyError). Detect
+    # that and send the user back to a fresh run instead of crashing.
+    _snapshot=graph.get_state(config) # type: ignore
+    if not _snapshot.values.get("user_query"):
+        session_data["flow_state"]="idle"
+        session_data["interrupt_data"]=None
+        st.warning("The app restarted while waiting for approval, so this run was lost. Please start the pipeline again.")
+        st.stop()
     with st.status("Extracting Data & Synthesizing Report...", expanded=True) as status:
         for event in stream_with_friendly_errors(graph.stream(
             Command(resume={"approved_papers": session_data["approved_papers"]}),

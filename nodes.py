@@ -134,7 +134,7 @@ def planner(state: ResearchGraphState) -> dict:
     chain=prompt | get_llm() | parser
     
     plan_dict=chain.invoke({
-        "user_query": state['user_query'],
+        "user_query": state.get("user_query", ""),
         "format_instructions": parser.get_format_instructions()
     })
     
@@ -145,7 +145,7 @@ def planner(state: ResearchGraphState) -> dict:
 SEMANTIC_SCHOLAR_API_KEY=os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "")
 
 def fetch_candidate_papers(state: ResearchGraphState) -> dict:
-    query = state['user_query']
+    query = state.get("user_query", "")
     candidates = []
     
     # ---------------------------------------------------------
