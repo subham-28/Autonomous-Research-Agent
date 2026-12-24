@@ -597,7 +597,16 @@ def comparison(state: ResearchGraphState) -> dict:
         metrics=", ".join(getattr(s, 'evaluation_metrics', []))
         conclusion=getattr(s, 'main_conclusion', '')
         
+        authors=", ".join(getattr(s, 'authors', []) or [])
+        year=getattr(s, 'publication_year', None)
         formatted_summaries += f"### Paper {idx + 1}: {title}\n"
+        if authors:
+            formatted_summaries += f"- **Authors:** {authors}\n"
+        if year:
+            formatted_summaries += f"- **Year:** {year}\n"
+        limitations=getattr(s, 'key_limitations', None)
+        if limitations:
+            formatted_summaries += f"- **Stated Limitations:** {limitations}\n"
         formatted_summaries += f"- **Models Evaluated:** {models}\n"
         formatted_summaries += f"- **Datasets Used:** {datasets}\n"
         formatted_summaries += f"- **Evaluation Metrics:** {metrics}\n"
@@ -620,7 +629,12 @@ FORMATTING RULES:
 2. PRESERVE CITATIONS: The provided text includes page numbers in parentheses (e.g., 'XGBoost (Page 4)'). You MUST preserve these exact page references in your tables and paragraphs. Do not remove them.
 3. Include a 'Comparison Matrix' table mapping Models vs. Datasets vs. Metrics (with their page citations).
 4. Include a dedicated 'Key Claims & Evidence' section that highlights the most important findings using the provided Key Citations.
-5. End with a bottom-line synthesis or recommendation."""),
+5. IDENTIFY EVERY PAPER: refer to papers by title (short form), first author and year, never only as "Paper 1". The Comparison Matrix must have a Paper column with title, first author and year.
+6. GUARANTEE LANGUAGE: use "guarantee", "guaranteed" or "provably" only when the extracted text states a proved result and its assumptions; otherwise write "empirically observed" or "reported". State the assumptions a proved result needs (e.g. exchangeability, known likelihood ratio).
+7. FLAG IMPRACTICAL VALUES: when a metric value makes a method impractical in its setting (e.g. a prediction set covering most labels, extreme compute or latency), say so explicitly instead of quoting it neutrally.
+8. COMPARABILITY: if papers differ in task, data type or evaluation protocol, state that they are not directly comparable and what each one does and does not show. Do not rank methods across incomparable settings.
+9. LIMITATIONS SECTION: include "## Limitations & Open Questions" covering single-dataset evidence, missing variance/seeds, unstated assumptions, and each paper's stated limitations. If information is absent from the extracted text, write "not reported" rather than guessing.
+10. End with a bottom-line synthesis tied to the specific numbers above. No generic future-work sentences that could fit any report."""),
         ("human", "User Query: {query}\n\nExtracted Paper Data:\n{summaries}\n\nGenerate the comparative synthesis report.")
     ])
 
