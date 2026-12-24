@@ -125,8 +125,18 @@ def get_llm():
 
 
 def get_structured_llm(schema):
-    """Structured-output model with the same provider fallback chain."""
-    return _with_fallbacks([m.with_structured_output(schema) for m in _chat_models()])
+    """Structured-output model with the same provider fallback chain.
+
+    Groq's GPT-OSS models often ignore forced tool choice, so Groq uses
+    JSON mode for structured output instead of tool calling.
+    """
+    runnables = []
+    for model in _chat_models():
+        if type(model).__name__ == "ChatGroq":
+            runnables.append(model.with_structured_output(schema, method="json_mode"))
+        else:
+            runnables.append(model.with_structured_output(schema))
+    return _with_fallbacks(runnables)
 
 
 def get_embeddings():

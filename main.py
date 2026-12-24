@@ -108,7 +108,7 @@ with st.sidebar:
                 from pydantic import BaseModel
                 class _Ping(BaseModel):
                     answer: str
-                _model.with_structured_output(_Ping).invoke("Return answer as the word ok.")
+                (_model.with_structured_output(_Ping, method="json_mode") if type(_model).__name__ == "ChatGroq" else _model.with_structured_output(_Ping)).invoke("Return answer as the word ok.")
                 st.success(f"{_name}: working (plain + structured)")
             except Exception as _exc:
                 st.error(f"{_name}: {type(_exc).__name__}: {str(_exc)[:250]}")
