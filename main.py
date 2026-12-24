@@ -27,9 +27,9 @@ def stream_with_friendly_errors(events):
             )
         elif "TooManyRequests" in text or "429" in text:
             st.error(
-                "The free model provider is rate-limiting requests (429). Wait a minute and "
-                "retry, or set RESEARCH_LLM_MODELS in Streamlit Secrets to a comma-separated "
-                "list of current free model ids so requests fall back automatically."
+                "All configured LLM providers failed, ending in a rate limit (429). "
+                "Use 'Test providers' in the sidebar to see which provider is failing and why. "
+                f"Last error: {text[:300]}"
             )
         elif "OPENROUTER_API_KEY" in text:
             st.error("OPENROUTER_API_KEY is not set. Add it in Streamlit Secrets (or .env), then reboot the app.")
@@ -100,6 +100,14 @@ with st.sidebar:
     st.caption("LLM providers: " + (" → ".join(_providers) if _providers else "none configured"))
     if _providers == ["OpenRouter"]:
         st.warning("Only OpenRouter is configured. Its free models rate-limit often. Add GOOGLE_API_KEY and GROQ_API_KEY in Settings → Secrets, then reboot.")
+    if st.button("🔌 Test providers"):
+        from config import _chat_models
+        for _name, _model in zip(_providers, _chat_models()):
+            try:
+                _model.invoke("Reply with the single word: ok")
+                st.success(f"{_name}: working")
+            except Exception as _exc:
+                st.error(f"{_name}: {type(_exc).__name__}: {str(_exc)[:250]}")
     st.subheader("📂 Local Paper Uploads")
     uploaded_files=st.file_uploader(
         "Upload reference PDFs:", 
