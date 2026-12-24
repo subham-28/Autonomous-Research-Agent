@@ -334,7 +334,7 @@ def select_paper(state: ResearchGraphState) -> dict:
         logger.info(f"Human rejected {len(rejected_papers)} proposed paper(s):")
         for p in rejected_papers:
             logger.info(f"    [{p['source']}] {p['title']}")
-        logger.info()
+        logger.info("")
 
     if final_selected:
         logger.info(f"Human confirmed {len(final_selected)} paper(s) for full extraction:")
@@ -343,7 +343,7 @@ def select_paper(state: ResearchGraphState) -> dict:
     else:
         logger.info("Human rejected all proposed papers. Proceeding with 0 papers.")
         
-    logger.info()
+    logger.info("")
         
     return {"selected_papers": final_selected}
 
