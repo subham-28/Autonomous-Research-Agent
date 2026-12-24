@@ -100,7 +100,10 @@ def _chat_models():
         models.append(ChatGroq(
             model=_setting("RESEARCH_GROQ_MODEL", "openai/gpt-oss-120b"),
             api_key=groq_key, temperature=0))
-    if _setting("OPENROUTER_API_KEY"):
+    if _setting("OPENROUTER_API_KEY") and not models:
+        # OpenRouter free chat models retire/rate-limit often and mask real
+        # errors, so it is chat provider only when nothing else is configured.
+        # Its key is still used for embedding fallback in get_embeddings().
         from langchain_openrouter import ChatOpenRouter
 
         models.append(ChatOpenRouter(
@@ -212,5 +215,5 @@ def configured_providers() -> list:
     if _setting("GROQ_API_KEY"):
         providers.append("Groq")
     if _setting("OPENROUTER_API_KEY"):
-        providers.append("OpenRouter")
+        providers.append("OpenRouter (embeddings)" if providers else "OpenRouter")
     return providers
