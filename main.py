@@ -7,6 +7,29 @@ import sys
 from backend import graph
 from artifacts import papers_to_bibtex, summaries_to_csv
 
+
+def stream_with_friendly_errors(events):
+    """Yield graph events; turn provider failures into an actionable message.
+
+    Free OpenRouter models are retired without notice (404 NotFound), so name
+    the fix instead of showing a raw traceback.
+    """
+    try:
+        yield from events
+    except Exception as exc:
+        text = f"{type(exc).__name__}: {exc}"
+        if "NotFound" in text or "404" in text:
+            st.error(
+                "The configured LLM model was not found on OpenRouter. Free models are "
+                "retired often. Set RESEARCH_LLM_MODEL in Streamlit Secrets (or .env) to a "
+                "current model id from openrouter.ai/models, then reboot the app."
+            )
+        elif "OPENROUTER_API_KEY" in text:
+            st.error("OPENROUTER_API_KEY is not set. Add it in Streamlit Secrets (or .env), then reboot the app.")
+        else:
+            st.error(f"Pipeline failed: {text}")
+        st.stop()
+
 st.set_page_config(page_title="Tabular Research Agent", layout="wide", page_icon="🤖")
 
 # ---------------------------------------------------------
@@ -111,7 +134,7 @@ if session_data["flow_state"]=="idle":
             }
             
             with st.status("Executing Research Pipeline...", expanded=True) as status:
-                for event in graph.stream(initial_state, config=config, stream_mode="updates"): # type: ignore
+                for event in stream_with_friendly_errors(graph.stream(initial_state, config=config, stream_mode="updates")): # type: ignore
                     for node_name, node_output in event.items():
                         status.write(f"✅ Completed: **{node_name}**")
                 status.update(label="Pipeline execution complete.", state="complete", expanded=False)
@@ -175,11 +198,11 @@ elif session_data["flow_state"]=="awaiting_human":
 # ---------------------------------------------------------
 if session_data["flow_state"]=="resuming":
     with st.status("Extracting Data & Synthesizing Report...", expanded=True) as status:
-        for event in graph.stream(
-            Command(resume={"approved_papers": session_data["approved_papers"]}), 
+        for event in stream_with_friendly_errors(graph.stream(
+            Command(resume={"approved_papers": session_data["approved_papers"]}),
             config=config, # type: ignore
             stream_mode="updates"
-        ):
+        )):
             for node_name, node_output in event.items():
                 if node_name=="critic":
                     errors=node_output.get("errors", [])

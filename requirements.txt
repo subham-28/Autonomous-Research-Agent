@@ -10,3 +10,4 @@ faiss-cpu
 arxiv
 requests
 python-dotenv
+pypdf

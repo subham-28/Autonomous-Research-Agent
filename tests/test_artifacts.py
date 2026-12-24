@@ -64,7 +64,7 @@ class TestConfig(unittest.TestCase):
         os.environ.pop("RESEARCH_LLM_MODEL", None)
         import config
 
-        self.assertEqual(config.llm_model(), "cohere/north-mini-code:free")
+        self.assertEqual(config.llm_model(), "z-ai/glm-5.3:free")
         with self.assertRaises(RuntimeError):
             config.get_llm()
 

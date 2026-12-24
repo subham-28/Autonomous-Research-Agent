@@ -111,8 +111,8 @@ venv.bak
 *.sqlite3
 faiss_index/
 
-# Streamlit config
-.streamlit/
+# Streamlit secrets (config.toml and secrets.toml.example are tracked)
+.streamlit/secrets.toml
 # Local research artifacts
 candidates.json
 references.bib

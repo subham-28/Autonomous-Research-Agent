@@ -21,7 +21,7 @@ try:
 except ImportError:  # python-dotenv is optional; real env vars still work
     pass
 
-DEFAULT_LLM_MODEL = "cohere/north-mini-code:free"
+DEFAULT_LLM_MODEL = "z-ai/glm-5.3:free"  # verified in OpenRouter catalog 2026-12-24; previous cohere/north-mini-code:free was retired (404)
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 DEFAULT_EMBEDDING_BASE_URL = "https://openrouter.ai/api/v1"
 
@@ -29,12 +29,25 @@ _llm = None
 _embeddings = None
 
 
+def _setting(name, default=""):
+    """Environment first, then Streamlit Secrets when running on Streamlit Cloud."""
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get(name, default))
+    except Exception:
+        return default
+
+
 def llm_model() -> str:
-    return os.environ.get("RESEARCH_LLM_MODEL", DEFAULT_LLM_MODEL)
+    return _setting("RESEARCH_LLM_MODEL", DEFAULT_LLM_MODEL)
 
 
 def _require_api_key() -> str:
-    api_key = os.environ.get("OPENROUTER_API_KEY", "")
+    api_key = _setting("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError(
             "OPENROUTER_API_KEY is not set. Copy .env.example to .env and add "
@@ -61,8 +74,8 @@ def get_embeddings():
         from langchain_openai import OpenAIEmbeddings
 
         _embeddings = OpenAIEmbeddings(
-            model=os.environ.get("RESEARCH_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+            model=_setting("RESEARCH_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
             api_key=_require_api_key(),
-            base_url=os.environ.get("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
+            base_url=_setting("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
         )
     return _embeddings

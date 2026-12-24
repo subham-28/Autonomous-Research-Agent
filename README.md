@@ -61,6 +61,23 @@ Offline tests cover triage ranking, BibTeX/CSV export and config defaults. No ne
 
 `skills/autonomous-research-agent/` contains the same workflow as a `SKILL.md` package with a no-key standard-library search script, triage rubric, domain templates (ML benchmarks, tabular ML, SciML/PINNs, reliability under shift) and report template. In that form the buyer's own agent is the reasoning engine, so there is no hosted model dependency.
 
+## Repository layout
+
+```
+main.py            Streamlit UI
+backend.py         LangGraph wiring
+nodes.py           Planner / fetch / select / extract / critic / compare
+config.py          Model configuration (env vars or Streamlit Secrets)
+artifacts.py       Triage ranking, BibTeX, evidence CSV
+skills/            Agent-skill package (SKILL.md)
+tests/             Offline unit tests
+notebooks/         Experiment notebooks
+examples/          Sample papers and outputs
+docs/              Architecture and deployment notes
+```
+
+Deploying on Streamlit Cloud: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE).
