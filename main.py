@@ -105,7 +105,11 @@ with st.sidebar:
         for _name, _model in zip(_providers, _chat_models()):
             try:
                 _model.invoke("Reply with the single word: ok")
-                st.success(f"{_name}: working")
+                from pydantic import BaseModel
+                class _Ping(BaseModel):
+                    answer: str
+                _model.with_structured_output(_Ping).invoke("Return answer as the word ok.")
+                st.success(f"{_name}: working (plain + structured)")
             except Exception as _exc:
                 st.error(f"{_name}: {type(_exc).__name__}: {str(_exc)[:250]}")
     st.subheader("📂 Local Paper Uploads")
