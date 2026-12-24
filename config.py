@@ -189,7 +189,8 @@ def get_embeddings():
                 OpenAIEmbeddings(
                     model=DEFAULT_EMBEDDING_MODEL,
                     api_key=_setting("OPENROUTER_API_KEY"),
-                    base_url=DEFAULT_EMBEDDING_BASE_URL),
+                    base_url=DEFAULT_EMBEDDING_BASE_URL,
+                    check_embedding_ctx_length=False),
             )
         elif google_key and not _setting("RESEARCH_EMBEDDING_MODEL"):
             from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -203,6 +204,7 @@ def get_embeddings():
                 model=_setting("RESEARCH_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
                 api_key=_require_api_key(),
                 base_url=_setting("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
+                check_embedding_ctx_length=False,
             )
     return _embeddings
 
