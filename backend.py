@@ -1,17 +1,7 @@
 from langgraph.graph import StateGraph, START, END
-from langchain_openrouter import ChatOpenRouter
-from dotenv import load_dotenv
 from langgraph.checkpoint.memory import MemorySaver
 from nodes import ResearchGraphState, planner, fetch_candidate_papers, select_paper, extract_paper_rag, critic, rewrite_query, comparison, path_after_planner, path_after_critic
 
-
-load_dotenv()
-
-
-llm=ChatOpenRouter(
-    model="cohere/north-mini-code:free",
-    temperature=0
-)
 
 g=StateGraph(ResearchGraphState)
 

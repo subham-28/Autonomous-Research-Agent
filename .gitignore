@@ -113,3 +113,8 @@ faiss_index/
 
 # Streamlit config
 .streamlit/
+# Local research artifacts
+candidates.json
+references.bib
+evidence_table.csv
+research_synthesis.md

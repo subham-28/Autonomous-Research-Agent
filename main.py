@@ -5,6 +5,7 @@ import uuid
 import os
 import sys
 from backend import graph
+from artifacts import papers_to_bibtex, summaries_to_csv
 
 st.set_page_config(page_title="Tabular Research Agent", layout="wide", page_icon="🤖")
 
@@ -145,8 +146,13 @@ elif session_data["flow_state"]=="awaiting_human":
         for idx, paper in enumerate(proposed_papers):
             col1, col2=st.columns([0.9, 0.1])
             with col1:
+                meta = " · ".join(str(x) for x in [
+                    paper.get('year'),
+                    f"{paper['citation_count']} citations" if paper.get('citation_count') is not None else None,
+                    f"triage {paper['triage_score']}" if paper.get('triage_score') is not None else None,
+                ] if x)
                 is_selected=st.checkbox(
-                    f"[{paper.get('source', 'URL')}] {paper['title']}", 
+                    f"[{paper.get('source', 'URL')}] {paper['title']}" + (f" ({meta})" if meta else ""), 
                     value=True, 
                     key=f"chk_{current_sid}_{idx}"
                 )
@@ -221,6 +227,21 @@ elif session_data["flow_state"] == "finished":
                 mime="text/markdown",
                 type="primary"
             )
+            if extracted_summaries:
+                st.download_button(
+                    label="📊 Download Evidence Table (.csv)",
+                    data=summaries_to_csv(extracted_summaries),
+                    file_name="evidence_table.csv",
+                    mime="text/csv",
+                )
+            approved = session_data.get("approved_papers") or []
+            if approved:
+                st.download_button(
+                    label="📚 Download References (.bib)",
+                    data=papers_to_bibtex(approved),
+                    file_name="references.bib",
+                    mime="text/plain",
+                )
             
     with tab_plan:
         st.write("### Autonomous Research Breakdown")

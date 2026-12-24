@@ -1,3 +1,4 @@
+import logging
 import os
 
 from pathlib import Path
@@ -5,7 +6,6 @@ from typing import TypedDict, List, Annotated, Literal, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from langgraph.graph import StateGraph, START, END
 
-from langchain_openrouter import ChatOpenRouter
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_community.vectorstores import InMemoryVectorStore
 
@@ -25,7 +25,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import interrupt
 from langgraph.types import Command
 
-from langchain_openai import OpenAIEmbeddings
 from langchain_core.output_parsers import JsonOutputParser
 
 import requests
@@ -33,6 +32,11 @@ import arxiv
 import time
 
 load_dotenv()
+
+from artifacts import rank_candidates
+from config import get_embeddings, get_llm
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -73,6 +77,11 @@ class PaperSummary(BaseModel):
     )
     key_citations: List[str]=Field(
         description="A list of exact quotes and claims mapped to their source page, e.g., 'FT-Transformer outperforms ResNet on categorical data (Page 6)'.")
+    # Additive evidence fields (optional; older extractions remain valid).
+    evaluation_protocol: Optional[str]=Field(default=None, description="Train/test protocol and whether baselines were tuned, if stated.")
+    variance_reported: Optional[str]=Field(default=None, description="Whether variance, seeds or statistical testing are reported, if stated.")
+    compute_cost: Optional[str]=Field(default=None, description="Training/inference compute cost if stated.")
+    evidence_level: Optional[str]=Field(default=None, description="'full-text' or 'abstract-only', set by the extraction path.")
 
 class ResearchGraphState(TypedDict):
     pdf_paths: Optional[List[str]]
@@ -111,17 +120,6 @@ class SearchQuery(BaseModel):
     queries: List[str]=Field(...,description="A list of 2 to 3 highly specific vector search queries to find the missing information.")
 
 
-llm=ChatOpenRouter(
-    model="cohere/north-mini-code:free",
-    temperature=0
-)
-
-
-embeddings=OpenAIEmbeddings(
-    model="text-embedding-3-small",
-    api_key=os.getenv("OPENROUTER_API_KEY"), # type: ignore
-    base_url="https://openrouter.ai/api/v1",
-)
 
 
 def planner(state: ResearchGraphState) -> dict:
@@ -134,7 +132,7 @@ def planner(state: ResearchGraphState) -> dict:
     ])
     
     # Pipe it into the parser instead of using with_structured_output
-    chain=prompt | llm | parser
+    chain=prompt | get_llm() | parser
     
     plan_dict=chain.invoke({
         "user_query": state['user_query'],
@@ -154,7 +152,7 @@ def fetch_candidate_papers(state: ResearchGraphState) -> dict:
     # ---------------------------------------------------------
     # 1. Fortified arXiv Fetcher
     # ---------------------------------------------------------
-    print("Querying arXiv...")
+    logger.info("Querying arXiv...")
     max_arxiv_retries = 3
     for attempt in range(max_arxiv_retries):
         try:
@@ -174,7 +172,10 @@ def fetch_candidate_papers(state: ResearchGraphState) -> dict:
                     "title": result.title.replace("\n", " "),
                     "abstract": result.summary.replace('\n', ' '),
                     "source": "arXiv",
-                    "url": result.pdf_url
+                    "url": result.pdf_url,
+                    "authors": [a.name for a in result.authors],
+                    "year": result.published.year if result.published else None,
+                    "citation_count": None,
                 })
             break # Success, break the retry loop
             
@@ -182,21 +183,21 @@ def fetch_candidate_papers(state: ResearchGraphState) -> dict:
             error_msg = str(e)
             if "429" in error_msg:
                 wait_time = 4 ** attempt # 1s, 4s, 16s
-                print(f"arXiv rate limit hit (429). Retrying in {wait_time}s...")
+                logger.warning(f"arXiv rate limit hit (429). Retrying in {wait_time}s...")
                 time.sleep(wait_time)
             else:
-                print(f"arXiv fetch failed: {e}")
+                logger.warning(f"arXiv fetch failed: {e}")
                 break # Break on non-429 errors
 
     # ---------------------------------------------------------
     # 2. Fortified Semantic Scholar Fetcher
     # ---------------------------------------------------------
-    print("Querying Semantic Scholar...")
+    logger.info("Querying Semantic Scholar...")
     url = "https://api.semanticscholar.org/graph/v1/paper/search"
     params = {
         "query": query,
         "limit": 8, 
-        "fields": "title,abstract,url,year,openAccessPdf"
+        "fields": "title,abstract,url,year,openAccessPdf,authors,citationCount"
     }
     
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
@@ -221,22 +222,25 @@ def fetch_candidate_papers(state: ResearchGraphState) -> dict:
                                 "title": paper.get("title", "Unknown Title"),
                                 "abstract": paper.get("abstract", ""),
                                 "source": "Semantic Scholar",
-                                "url": pdf_link
+                                "url": pdf_link,
+                                "authors": [a.get("name") for a in paper.get("authors", []) if a.get("name")],
+                                "year": paper.get("year"),
+                                "citation_count": paper.get("citationCount"),
                             })
                 break 
                 
             elif response.status_code == 429:
                 # Increased backoff: 3s, 9s, 27s, 81s
                 wait_time = 3 ** (attempt + 1)
-                print(f"Semantic Scholar rate limit hit (429). Retrying in {wait_time}s...")
+                logger.info(f"Semantic Scholar rate limit hit (429). Retrying in {wait_time}s...")
                 time.sleep(wait_time)
                 
             else:
-                print(f"Semantic Scholar returned status code {response.status_code}")
+                logger.warning(f"Semantic Scholar returned status code {response.status_code}")
                 break  
                 
         except Exception as e:
-            print(f"Semantic Scholar fetch failed on attempt {attempt+1}: {e}")
+            logger.warning(f"Semantic Scholar fetch failed on attempt {attempt+1}: {e}")
             time.sleep(3)
 
     # Deduplicate candidates
@@ -249,8 +253,9 @@ def fetch_candidate_papers(state: ResearchGraphState) -> dict:
             seen_titles.add(title_key)
             unique_candidates.append(paper)
 
-    print(f"Successfully fetched {len(unique_candidates)} unique candidate papers.")
-    return {"candidate_papers": unique_candidates}
+    ranked = rank_candidates(unique_candidates, query)
+    logger.info("Fetched %d unique candidate papers.", len(ranked))
+    return {"candidate_papers": ranked}
 
 
 def select_paper(state: ResearchGraphState) -> dict:
@@ -258,7 +263,7 @@ def select_paper(state: ResearchGraphState) -> dict:
     query=state.get("user_query", "")
     
     if not candidates:
-        print("No candidate papers found to filter.")
+        logger.info("No candidate papers found to filter.")
         return {"selected_papers": []}
     
     formatted_candidates=""
@@ -267,11 +272,12 @@ def select_paper(state: ResearchGraphState) -> dict:
             f"Paper Index [{idx}]:\n"
             f"Title: {paper['title']}\n"
             f"Source: {paper['source']}\n"
+            f"Year: {paper.get('year', 'unknown')} | Citations: {paper.get('citation_count', 'unknown')} | Triage score: {paper.get('triage_score', 'n/a')}\n"
             f"Abstract: {paper['abstract']}\n"
             f"{'-'*50}\n"
         )
     
-    structured_llm=llm.with_structured_output(PaperSelection)
+    structured_llm=get_llm().with_structured_output(PaperSelection)
     
     prompt=ChatPromptTemplate.from_messages([
         ("system", (
@@ -287,7 +293,7 @@ def select_paper(state: ResearchGraphState) -> dict:
     
     chain=prompt | structured_llm
     
-    print(f"--- EVALUATING {len(candidates)} ABSTRACTS WITH LLM ---")
+    logger.info(f"--- EVALUATING {len(candidates)} ABSTRACTS WITH LLM ---")
     selection=chain.invoke({
         "user_query": query,
         "candidates_list": formatted_candidates
@@ -303,14 +309,14 @@ def select_paper(state: ResearchGraphState) -> dict:
                 selected_papers.append(candidates[idx])
 
     else:
-        print("LLM failed to return structured selection. Falling back to the top 3 candidates.")
+        logger.info("LLM failed to return structured selection. Falling back to the top 3 candidates.")
         reasoning="Fallback triggered due to LLM parsing failure."
         selected_papers=candidates[:3]
                 
-    print(f"Selected {len(selected_papers)} papers for full analysis:")
+    logger.info(f"Selected {len(selected_papers)} papers for full analysis:")
     for p in selected_papers:
-        print(f"   • [{p['source']}] {p['title']}")
-    print(f"-> Reasoning: {reasoning}\n")
+        logger.info(f"   • [{p['source']}] {p['title']}")
+    logger.info(f"-> Reasoning: {reasoning}\n")
 
     # hitl
     decision=interrupt({
@@ -326,19 +332,19 @@ def select_paper(state: ResearchGraphState) -> dict:
     rejected_papers=[p for p in selected_papers if p['title'] not in approved_titles]
     
     if rejected_papers:
-        print(f"Human rejected {len(rejected_papers)} proposed paper(s):")
+        logger.info(f"Human rejected {len(rejected_papers)} proposed paper(s):")
         for p in rejected_papers:
-            print(f"    [{p['source']}] {p['title']}")
-        print()
+            logger.info(f"    [{p['source']}] {p['title']}")
+        logger.info()
 
     if final_selected:
-        print(f"Human confirmed {len(final_selected)} paper(s) for full extraction:")
+        logger.info(f"Human confirmed {len(final_selected)} paper(s) for full extraction:")
         for p in final_selected:
-            print(f"   • [{p['source']}] {p['title']}")
+            logger.info(f"   • [{p['source']}] {p['title']}")
     else:
-        print("Human rejected all proposed papers. Proceeding with 0 papers.")
+        logger.info("Human rejected all proposed papers. Proceeding with 0 papers.")
         
-    print()
+    logger.info()
         
     return {"selected_papers": final_selected}
 
@@ -406,10 +412,10 @@ def critic(state: ResearchGraphState) -> dict: # type: ignore
 def rewrite_query(state: ResearchGraphState) -> dict:
     errors=state.get("errors", [])
     error_string="\n".join(errors)
-    structured_llm=llm.with_structured_output(SearchQuery)
+    structured_llm=get_llm().with_structured_output(SearchQuery)
     
     retries=state.get('retry_count', 0)
-    print(f"--- REWRITING QUERIES (Attempt {retries + 1}) ---")
+    logger.info(f"--- REWRITING QUERIES (Attempt {retries + 1}) ---")
     
     fallback_queries=[
         "models evaluated, baseline architectures, methodology",
@@ -427,16 +433,16 @@ def rewrite_query(state: ResearchGraphState) -> dict:
         ])
         
         if result is None or not hasattr(result, 'queries'):
-            print("LLM failed to return structured queries. Using fallbacks.")
+            logger.info("LLM failed to return structured queries. Using fallbacks.")
             new_queries=fallback_queries
         else:
             new_queries=result.queries # type: ignore
             
     except Exception as e:
-        print(f"Error during query generation: {e}. Using fallbacks.")
+        logger.info(f"Error during query generation: {e}. Using fallbacks.")
         new_queries=fallback_queries
         
-    print(f"New Queries: {new_queries}")
+    logger.info(f"New Queries: {new_queries}")
     
     return {
         "search_queries": new_queries,
@@ -448,10 +454,10 @@ def path_after_planner(state: ResearchGraphState) -> str:
     pdf_paths=state.get("pdf_paths", [])
     
     if pdf_paths and len(pdf_paths) > 0:
-        print("Detected local PDFs. Routing directly to extraction.")
+        logger.info("Detected local PDFs. Routing directly to extraction.")
         return "extract_paper_rag"
     
-    print("No local PDFs provided. Routing to autonomous internet search.")
+    logger.info("No local PDFs provided. Routing to autonomous internet search.")
     return "fetch_candidate_papers"
 
 
@@ -466,7 +472,7 @@ def extract_paper_rag(state: ResearchGraphState) -> dict: # type: ignore
         splitter=RecursiveCharacterTextSplitter(chunk_size=1200, chunk_overlap=200)
         chunks=splitter.split_documents(docs_to_process)
         
-        vector_store=InMemoryVectorStore.from_documents(chunks, embeddings)
+        vector_store=InMemoryVectorStore.from_documents(chunks, get_embeddings())
         retriever=vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 4})
 
         queries_to_run=state.get('search_queries', [])
@@ -486,9 +492,9 @@ def extract_paper_rag(state: ResearchGraphState) -> dict: # type: ignore
             page_num=c.metadata.get('page',0)+1
             formatted_chunks.append(f"--- Page {page_num} ---\n{c.page_content}")
 
-        context="\n\n".join(list(set(formatted_chunks)))
+        context="\n\n".join(dict.fromkeys(formatted_chunks))
 
-        structured_llm=llm.with_structured_output(PaperSummary)
+        structured_llm=get_llm().with_structured_output(PaperSummary)
 
         prompt=ChatPromptTemplate.from_messages([
             ("system", """You are an expert AI researcher analyzing scientific literature. 
@@ -505,20 +511,21 @@ STRICT RULES:
         try:
             result=chain.invoke({'context': context})
             if result is None:
-                print(f"LLM returned None for {paper_title}. Using fallback schema.")
+                logger.info(f"LLM returned None for {paper_title}. Using fallback schema.")
                 result=PaperSummary(title=paper_title, authors=[], abstract="Extraction failed.", problem_domain="", models_evaluated=[], datasets_used=[], evaluation_metrics=[], main_conclusion="", key_citations=[])
             return result
         except Exception as e:
-            print(f"Error during LLM structured output extraction: {e}")
+            logger.warning(f"Error during LLM structured output extraction: {e}")
             return PaperSummary(title=paper_title, authors=[], abstract="Extraction failed.", problem_domain="", models_evaluated=[], datasets_used=[], evaluation_metrics=[], main_conclusion="", key_citations=[])
 
     # PATH A: Process Local PDFs
     if local_pdfs:
         for pdf_path in local_pdfs:
-            print(f"--- Extracting local paper: {pdf_path} ---")
+            logger.info(f"--- Extracting local paper: {pdf_path} ---")
             loader=PyPDFLoader(pdf_path)
             docs=loader.load()
             summary=perform_rag_extraction(docs, pdf_path)
+            summary.evidence_level = "full-text"
             summaries.append(summary)
 
     # PATH B: Process Internet-Fetched Papers
@@ -526,7 +533,7 @@ STRICT RULES:
         for paper in selected_papers:
             pdf_url=paper.get("url", "")
             title=paper.get("title", "Unknown Title")
-            print(f"--- Extracting fetched paper: {title} ---")
+            logger.info(f"--- Extracting fetched paper: {title} ---")
             
             docs=[]
             if pdf_url:
@@ -553,21 +560,23 @@ STRICT RULES:
                     docs=loader.load()
                         
                 except Exception as e:
-                    print(f"Could not parse PDF from {pdf_url}: {e}")
+                    logger.warning(f"Could not parse PDF from {pdf_url}: {e}")
 
                 finally:
                     if tmp_file_path and os.path.exists(tmp_file_path):
                         try:
                             os.remove(tmp_file_path)
                         except Exception as cleanup_err:
-                            print(f"Could not remove temp file: {cleanup_err}")
+                            logger.info(f"Could not remove temp file: {cleanup_err}")
             
-            if not docs:
-                print(f"Falling back to abstract context for: {title}")
+            abstract_only = not docs
+            if abstract_only:
+                logger.info(f"Falling back to abstract context for: {title}")
                 docs=[Document(page_content=f"Title: {title}\nAbstract: {paper.get('abstract', '')}")]
 
             summary=perform_rag_extraction(docs, title)
             if summary:
+                summary.evidence_level = "abstract-only" if abstract_only else "full-text"
                 summaries.append(summary)
             
     return {"extracted_summaries": summaries}
@@ -616,9 +625,9 @@ FORMATTING RULES:
         ("human", "User Query: {query}\n\nExtracted Paper Data:\n{summaries}\n\nGenerate the comparative synthesis report.")
     ])
 
-    chain=prompt | llm 
+    chain=prompt | get_llm() 
     
-    print("--- GENERATING FINAL COMPARATIVE SYNTHESIS ---")
+    logger.info("--- GENERATING FINAL COMPARATIVE SYNTHESIS ---")
     
     try:
         response=chain.invoke({
@@ -629,7 +638,7 @@ FORMATTING RULES:
         return {"final_comparison": final_text}
         
     except Exception as e:
-        print(f"Error during final comparison generation: {e}")
+        logger.info(f"Error during final comparison generation: {e}")
         return {"final_comparison": f"Failed to generate comparison due to error: {e}"}
 
 
@@ -642,12 +651,12 @@ def path_after_critic(state: ResearchGraphState):
     MAX_RETRIES=3
 
     if errors and retries<MAX_RETRIES:
-        print(f"Critic found errors: {errors}. Routing to retry...")
+        logger.info(f"Critic found errors: {errors}. Routing to retry...")
         return "rewrite_query"
     
     if errors and retries>=MAX_RETRIES:
-        print("Max retries reached. Proceeding to comparison with limited data.")
+        logger.info("Max retries reached. Proceeding to comparison with limited data.")
         return "compare"
     
-    print("Critic approved the extraction. Proceeding to comparison.")
+    logger.info("Critic approved the extraction. Proceeding to comparison.")
     return "compare"
