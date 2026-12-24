@@ -30,7 +30,7 @@ except ImportError:  # python-dotenv is optional; real env vars still work
     pass
 
 DEFAULT_LLM_MODEL = "z-ai/glm-5.3:free"  # verified in OpenRouter catalog 2026-12-24; previous cohere/north-mini-code:free was retired (404)
-DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-1b:free"  # free on OpenRouter, verified 2026-12-24; previous text-embedding-3-small needs credits
+DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-8b:free"  # free on OpenRouter, verified 2026-12-24; previous text-embedding-3-small needs credits
 DEFAULT_EMBEDDING_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Free providers rate-limit (429) and retire models without notice, so the
@@ -150,26 +150,50 @@ class _FallbackEmbeddings:
     fresh store per paper, so consistency holds within each store.
     """
 
-    def __init__(self, primary, fallback):
-        self._primary = primary
-        self._fallback = fallback
-        self._use_fallback = False
+    def __init__(self, primary, *fallbacks):
+        self._models = [primary, *fallbacks]
+        self._index = 0
+
+    def _call(self, method, arg):
+        last = None
+        while self._index < len(self._models):
+            try:
+                return getattr(self._models[self._index], method)(arg)
+            except Exception as exc:  # quota, degraded endpoint, format
+                last = exc
+                self._index += 1
+        raise last
 
     def embed_documents(self, texts):
-        if not self._use_fallback:
-            try:
-                return self._primary.embed_documents(texts)
-            except Exception:
-                self._use_fallback = True
-        return self._fallback.embed_documents(texts)
+        return self._call("embed_documents", texts)
 
     def embed_query(self, text):
-        if not self._use_fallback:
-            try:
-                return self._primary.embed_query(text)
-            except Exception:
-                self._use_fallback = True
-        return self._fallback.embed_query(text)
+        return self._call("embed_query", text)
+
+
+class _LocalHashEmbeddings:
+    """Dependency-free hashing embeddings: last resort when every API
+    embedding provider is down or out of quota. Quality is below real
+    embedding models, but extraction still completes."""
+
+    def __init__(self, dim=384):
+        self._dim = dim
+
+    def _embed(self, text):
+        import hashlib, math, re
+        vec = [0.0] * self._dim
+        for token in re.findall(r"[a-z0-9]+", text.lower()):
+            digest = hashlib.md5(token.encode()).digest()
+            idx = int.from_bytes(digest[:4], "little") % self._dim
+            vec[idx] += 1.0 if digest[4] % 2 else -1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+    def embed_documents(self, texts):
+        return [self._embed(t) for t in texts]
+
+    def embed_query(self, text):
+        return self._embed(text)
 
 
 def get_embeddings():
@@ -191,6 +215,7 @@ def get_embeddings():
                     api_key=_setting("OPENROUTER_API_KEY"),
                     base_url=DEFAULT_EMBEDDING_BASE_URL,
                     check_embedding_ctx_length=False),
+                _LocalHashEmbeddings(),
             )
         elif google_key and not _setting("RESEARCH_EMBEDDING_MODEL"):
             from langchain_google_genai import GoogleGenerativeAIEmbeddings
