@@ -138,12 +138,57 @@ def get_structured_llm(schema):
     return _with_fallbacks([m.with_structured_output(schema) for m in (structured or models)])
 
 
+class _FallbackEmbeddings:
+    """Try the primary embedding model; on quota/error use the fallback.
+
+    Note: vectors from the two models live in different spaces, so a single
+    vector store must use one model consistently. The fallback therefore
+    applies per embed_documents/embed_query call, and extraction builds a
+    fresh store per paper, so consistency holds within each store.
+    """
+
+    def __init__(self, primary, fallback):
+        self._primary = primary
+        self._fallback = fallback
+        self._use_fallback = False
+
+    def embed_documents(self, texts):
+        if not self._use_fallback:
+            try:
+                return self._primary.embed_documents(texts)
+            except Exception:
+                self._use_fallback = True
+        return self._fallback.embed_documents(texts)
+
+    def embed_query(self, text):
+        if not self._use_fallback:
+            try:
+                return self._primary.embed_query(text)
+            except Exception:
+                self._use_fallback = True
+        return self._fallback.embed_query(text)
+
+
 def get_embeddings():
     """Return the shared embedding model, creating it on first use."""
     global _embeddings
     if _embeddings is None:
         google_key = _setting("GOOGLE_API_KEY") or _setting("GEMINI_API_KEY")
-        if google_key and not _setting("RESEARCH_EMBEDDING_MODEL"):
+        if google_key and not _setting("RESEARCH_EMBEDDING_MODEL") and _setting("OPENROUTER_API_KEY"):
+            # Gemini embedding quota exhausts quickly on the free tier, so
+            # fall back to the free OpenRouter embedding model on error.
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
+            from langchain_openai import OpenAIEmbeddings
+
+            _embeddings = _FallbackEmbeddings(
+                GoogleGenerativeAIEmbeddings(
+                    model="models/gemini-embedding-001", google_api_key=google_key),
+                OpenAIEmbeddings(
+                    model=DEFAULT_EMBEDDING_MODEL,
+                    api_key=_setting("OPENROUTER_API_KEY"),
+                    base_url=DEFAULT_EMBEDDING_BASE_URL),
+            )
+        elif google_key and not _setting("RESEARCH_EMBEDDING_MODEL"):
             from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
             _embeddings = GoogleGenerativeAIEmbeddings(
