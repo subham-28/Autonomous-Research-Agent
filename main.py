@@ -274,14 +274,14 @@ elif session_data["flow_state"] == "finished":
     tab_report, tab_plan, tab_sources=st.tabs(["📝 Synthesis Report", "🗺️ Research Plan", "📚 Source Metadata & Citations"])
     
     with tab_report:
-        st.markdown(session_data["final_report"])
+        st.markdown(str(session_data["final_report"] or ""))
         
         st.divider()
         col_dl, col_reset=st.columns([1, 4])
         with col_dl:
             st.download_button(
                 label="📥 Download Report (.md)",
-                data=session_data["final_report"],
+                data=str(session_data["final_report"] or ""),
                 file_name="research_synthesis.md",
                 mime="text/markdown",
                 type="primary"

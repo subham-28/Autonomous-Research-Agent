@@ -633,7 +633,13 @@ FORMATTING RULES:
             "query": query, 
             "summaries": formatted_summaries
         })
-        final_text=response.content if hasattr(response, 'content') else str(response)
+        content=response.content if hasattr(response, 'content') else str(response)
+        if isinstance(content, list):  # Gemini returns content blocks
+            final_text="".join(
+                block.get("text", "") if isinstance(block, dict) else str(block)
+                for block in content)
+        else:
+            final_text=str(content)
         return {"final_comparison": final_text}
         
     except Exception as e:
