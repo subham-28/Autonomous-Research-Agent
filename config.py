@@ -111,7 +111,9 @@ def _chat_models():
 
 
 def _with_fallbacks(runnables):
-    return runnables[0].with_fallbacks(runnables[1:]) if len(runnables) > 1 else runnables[0]
+    # Retry transient 429s with backoff first, then fall back across providers.
+    retried = [r.with_retry(stop_after_attempt=3, wait_exponential_jitter=True) for r in runnables]
+    return retried[0].with_fallbacks(retried[1:]) if len(retried) > 1 else retried[0]
 
 
 def get_llm():
