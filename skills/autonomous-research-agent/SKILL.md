@@ -81,6 +81,14 @@ Use `references/report-template.md`. The report must include:
 5. Research gaps ranked by how directly a paper states them.
 6. Bottom line answering the original question, with evidence strength stated plainly.
 
+Report rules:
+- Identify every paper by title, first author and year; never only as "Paper 1".
+- Use "guarantee", "guaranteed" or "provably" only for proved results, with their assumptions stated; otherwise write "empirically observed" or "reported".
+- Flag metric values that make a method impractical in its setting instead of quoting them neutrally.
+- If papers differ in task, data type or protocol, state they are not directly comparable; do not rank across incomparable settings.
+- Write "not reported" for absent information (variance, seeds, compute) instead of guessing.
+- No generic future-work sentences; tie the bottom line to the specific numbers extracted.
+
 Deliver, when files are supported: `report.md`, `evidence-table.csv` (one row per paper, schema fields as columns) and `references.bib`. In chat-only environments, present the same content as Markdown tables.
 
 ## Why this scales without paid APIs

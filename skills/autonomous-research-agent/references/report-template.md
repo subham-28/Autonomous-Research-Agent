@@ -20,8 +20,8 @@ Use this structure for the final synthesis. Preserve every page citation from ex
 
 ## Key claims and evidence
 
-- [Claim] (Paper 1, Page X)
-- [Claim] (Paper 2, Page Y)
+- [Claim] ([First author et al., Year], Page X)
+- [Claim] ([First author et al., Year], Page Y)
 
 ## Agreements and disagreements
 
