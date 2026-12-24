@@ -127,16 +127,15 @@ def get_llm():
 def get_structured_llm(schema):
     """Structured-output model with the same provider fallback chain.
 
-    Groq's GPT-OSS models often ignore forced tool choice, so Groq uses
-    JSON mode for structured output instead of tool calling.
+    Groq's GPT-OSS models ignore forced tool choice and its JSON mode
+    rejects prompts without the word "json", so Groq is excluded from the
+    structured chain and kept as plain-call fallback only. Gemini handles
+    structured output; if no structured-capable provider is configured,
+    fall back to all providers so the error stays visible.
     """
-    runnables = []
-    for model in _chat_models():
-        if type(model).__name__ == "ChatGroq":
-            runnables.append(model.with_structured_output(schema, method="json_mode"))
-        else:
-            runnables.append(model.with_structured_output(schema))
-    return _with_fallbacks(runnables)
+    models = _chat_models()
+    structured = [m for m in models if type(m).__name__ != "ChatGroq"]
+    return _with_fallbacks([m.with_structured_output(schema) for m in (structured or models)])
 
 
 def get_embeddings():
