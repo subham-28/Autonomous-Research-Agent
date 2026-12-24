@@ -37,6 +37,25 @@ def stream_with_friendly_errors(events):
             st.error(f"Pipeline failed: {text}")
         st.stop()
 
+def report_text(value):
+    """Normalize a stored report to markdown text.
+
+    Gemini returns content blocks ([{"type": "text", "text": ...}]); older
+    sessions may hold that list, or its string form, in session state.
+    """
+    if isinstance(value, str) and value.startswith("[{"):
+        try:
+            import ast
+            value = ast.literal_eval(value)
+        except Exception:
+            pass
+    if isinstance(value, list):
+        return "".join(
+            block.get("text", "") if isinstance(block, dict) else str(block)
+            for block in value)
+    return str(value or "")
+
+
 st.set_page_config(page_title="Tabular Research Agent", layout="wide", page_icon="🤖")
 
 # ---------------------------------------------------------
@@ -274,14 +293,14 @@ elif session_data["flow_state"] == "finished":
     tab_report, tab_plan, tab_sources=st.tabs(["📝 Synthesis Report", "🗺️ Research Plan", "📚 Source Metadata & Citations"])
     
     with tab_report:
-        st.markdown(str(session_data["final_report"] or ""))
+        st.markdown(report_text(session_data["final_report"]))
         
         st.divider()
         col_dl, col_reset=st.columns([1, 4])
         with col_dl:
             st.download_button(
                 label="📥 Download Report (.md)",
-                data=str(session_data["final_report"] or ""),
+                data=report_text(session_data["final_report"]),
                 file_name="research_synthesis.md",
                 mime="text/markdown",
                 type="primary"
