@@ -148,3 +148,15 @@ def get_embeddings():
                 base_url=_setting("RESEARCH_EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL),
             )
     return _embeddings
+
+
+def configured_providers() -> list:
+    """Provider names with a key configured, in priority order (no key values)."""
+    providers = []
+    if _setting("GOOGLE_API_KEY") or _setting("GEMINI_API_KEY"):
+        providers.append("Gemini")
+    if _setting("GROQ_API_KEY"):
+        providers.append("Groq")
+    if _setting("OPENROUTER_API_KEY"):
+        providers.append("OpenRouter")
+    return providers

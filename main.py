@@ -6,6 +6,7 @@ import os
 import sys
 from backend import graph
 from artifacts import papers_to_bibtex, summaries_to_csv
+from config import configured_providers
 
 
 def stream_with_friendly_errors(events):
@@ -95,6 +96,10 @@ with st.sidebar:
             st.rerun()
             
     st.divider()
+    _providers = configured_providers()
+    st.caption("LLM providers: " + (" → ".join(_providers) if _providers else "none configured"))
+    if _providers == ["OpenRouter"]:
+        st.warning("Only OpenRouter is configured. Its free models rate-limit often. Add GOOGLE_API_KEY and GROQ_API_KEY in Settings → Secrets, then reboot.")
     st.subheader("📂 Local Paper Uploads")
     uploaded_files=st.file_uploader(
         "Upload reference PDFs:", 
