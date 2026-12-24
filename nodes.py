@@ -46,7 +46,7 @@ class PaperSummary(BaseModel):
     problem_domain: str=Field(..., description="The specific problem being solved (e.g., Tabular Data Classification, Time Series Forecasting).")
     authors: List[str]=Field(..., description="List of the paper's authors.")
     abstract: str=Field(description="A brief summary of the paper")
-    publication_year: Optional[int]=Field(default=None, description="The year the paper was published.")
+    publication_year: Optional[int]=Field(default=None, description="Publication year from the title page, header, footer or venue line. Search the first page carefully before returning null.")
     code_repository_url: Optional[str]=Field(
         default=None, 
         description="URL to the GitHub or code repository if provided in the text."
@@ -81,6 +81,7 @@ class PaperSummary(BaseModel):
     variance_reported: Optional[str]=Field(default=None, description="Whether variance, seeds or statistical testing are reported, if stated.")
     compute_cost: Optional[str]=Field(default=None, description="Training/inference compute cost if stated.")
     evidence_level: Optional[str]=Field(default=None, description="'full-text' or 'abstract-only', set by the extraction path.")
+    headline_results: List[str]=Field(default_factory=list, description="Up to 5 headline numeric results with exact values, units and page citations, e.g. 'FT-Transformer RMSE 0.241 on California Housing (Page 7)'. Include win rates, margins and effect sizes when stated. Empty list only if the paper reports no numbers.")
 
 class ResearchGraphState(TypedDict):
     pdf_paths: Optional[List[str]]
@@ -604,6 +605,11 @@ def comparison(state: ResearchGraphState) -> dict:
             formatted_summaries += f"- **Authors:** {authors}\n"
         if year:
             formatted_summaries += f"- **Year:** {year}\n"
+        headline=getattr(s, 'headline_results', []) or []
+        if headline:
+            formatted_summaries += "- **Headline Results:**\n"
+            for item in headline:
+                formatted_summaries += f"  * {item}\n"
         limitations=getattr(s, 'key_limitations', None)
         if limitations:
             formatted_summaries += f"- **Stated Limitations:** {limitations}\n"
@@ -630,11 +636,11 @@ FORMATTING RULES:
 3. Include a 'Comparison Matrix' table mapping Models vs. Datasets vs. Metrics (with their page citations).
 4. Include a dedicated 'Key Claims & Evidence' section that highlights the most important findings using the provided Key Citations.
 5. IDENTIFY EVERY PAPER: refer to papers by title (short form), first author and year, never only as "Paper 1". The Comparison Matrix must have a Paper column with title, first author and year.
-6. GUARANTEE LANGUAGE: use "guarantee", "guaranteed" or "provably" only when the extracted text states a proved result and its assumptions; otherwise write "empirically observed" or "reported". State the assumptions a proved result needs (e.g. exchangeability, known likelihood ratio).
+6. GUARANTEE LANGUAGE: use "guarantee", "guaranteed" or "provably" only when the extracted text states a proved result and its assumptions; otherwise write "empirically observed" or "reported". State the assumptions a proved result needs, as given in the extracted text. Do not add a guarantee note when the topic has no formal guarantees at stake.
 7. FLAG IMPRACTICAL VALUES: when a metric value makes a method impractical in its setting (e.g. a prediction set covering most labels, extreme compute or latency), say so explicitly instead of quoting it neutrally.
 8. COMPARABILITY: if papers differ in task, data type or evaluation protocol, state that they are not directly comparable and what each one does and does not show. Do not rank methods across incomparable settings.
 9. LIMITATIONS SECTION: include "## Limitations & Open Questions" covering single-dataset evidence, missing variance/seeds, unstated assumptions, and each paper's stated limitations. If information is absent from the extracted text, write "not reported" rather than guessing.
-10. End with a bottom-line synthesis tied to the specific numbers above. No generic future-work sentences that could fit any report."""),
+10. Quote headline numeric results (values, win rates, margins) in Key Claims and the bottom line whenever the extracted text provides them; if a paper reports no numbers, say so. No generic future-work sentences that could fit any report."""),
         ("human", "User Query: {query}\n\nExtracted Paper Data:\n{summaries}\n\nGenerate the comparative synthesis report.")
     ])
 

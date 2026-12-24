@@ -88,6 +88,8 @@ Report rules:
 - If papers differ in task, data type or protocol, state they are not directly comparable; do not rank across incomparable settings.
 - Write "not reported" for absent information (variance, seeds, compute) instead of guessing.
 - No generic future-work sentences; tie the bottom line to the specific numbers extracted.
+- Extract up to 5 headline numeric results per paper (values, win rates, margins, page citations) and quote them in key claims and the bottom line; if a paper reports no numbers, say so.
+- Do not add a guarantee note when the topic has no formal guarantees at stake.
 
 Deliver, when files are supported: `report.md`, `evidence-table.csv` (one row per paper, schema fields as columns) and `references.bib`. In chat-only environments, present the same content as Markdown tables.
 
