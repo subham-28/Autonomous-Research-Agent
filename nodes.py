@@ -57,7 +57,7 @@ class PaperSummary(BaseModel):
         description="Name of the new model proposed (e.g., FT-Transformer) i.e the originality of this paper. Return null if it's a survey or comparative study."
     )
     models_evaluated: List[str]=Field(..., description="List of all models tested or compared (e.g., XGBoost, ResNet, TabNet). DO NOT include optimizers (e.g., Adam), regularization techniques (e.g., Dropout), or datasets.")
-    datasets_used: List[str]=Field(..., description="List of specific datasets used for benchmarking (e.g., Adult, Higgs, California Housing).")
+    datasets_used: List[str]=Field(..., description="ALL datasets used for benchmarking, listed individually (e.g., Adult, Higgs, California Housing). If a benchmark suite is used, name the suite and its dataset count. Do not stop at the first few mentioned.")
     
     evaluation_metrics: List[str]=Field(..., description="Metrics used to measure performance (e.g., RMSE, Accuracy, F1-score).")
     
@@ -81,7 +81,7 @@ class PaperSummary(BaseModel):
     variance_reported: Optional[str]=Field(default=None, description="Whether variance, seeds or statistical testing are reported, if stated.")
     compute_cost: Optional[str]=Field(default=None, description="Training/inference compute cost if stated.")
     evidence_level: Optional[str]=Field(default=None, description="'full-text' or 'abstract-only', set by the extraction path.")
-    headline_results: List[str]=Field(default_factory=list, description="Up to 5 headline numeric results with exact values, units and page citations, e.g. 'FT-Transformer RMSE 0.241 on California Housing (Page 7)'. Include win rates, margins and effect sizes when stated. Empty list only if the paper reports no numbers.")
+    headline_results: List[str]=Field(default_factory=list, description="Up to 5 headline PERFORMANCE results with exact values, units and page citations, e.g. 'FT-Transformer RMSE 0.241 on California Housing (Page 7)'. Include win rates, margins and effect sizes. Do NOT include dataset sizes, sample counts or parameter counts here. Empty list only if the paper reports no performance numbers.")
 
 class ResearchGraphState(TypedDict):
     pdf_paths: Optional[List[str]]
@@ -473,15 +473,17 @@ def extract_paper_rag(state: ResearchGraphState) -> dict: # type: ignore
         chunks=splitter.split_documents(docs_to_process)
         
         vector_store=InMemoryVectorStore.from_documents(chunks, get_embeddings())
-        retriever=vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 4})
+        retriever=vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 6})
 
-        queries_to_run=state.get('search_queries', [])
-        if not queries_to_run:
-            queries_to_run=[
-                "title, authors, abstract, introduction, problem domain, research gap",
-                "models evaluated, novel architecture proposed, methodology",
-                "datasets used, evaluation metrics, main conclusions, limitations"
-            ]
+        queries_to_run=list(state.get('search_queries', []) or [])
+        # Always run targeted evidence queries: results tables and dataset
+        # lists are where headline numbers and full dataset coverage live.
+        queries_to_run += [
+            "title, authors, publication year, venue, abstract, problem domain",
+            "results table, performance comparison, accuracy, RMSE, win rate, margin",
+            "datasets used, benchmark suite, dataset list, evaluation protocol",
+            "main conclusions, limitations, future work",
+        ]
 
         retrieved_chunks=[]
         for q in queries_to_run:
